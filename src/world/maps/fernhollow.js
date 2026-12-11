@@ -15,6 +15,7 @@
  * Format: docs/ARCHITECTURE.md → "Map format". Validated by tools/validate-maps.mjs.
  */
 import { WILDLINGS, STARTERS } from '../../data/wildlings.js';
+import { CHUNK_SIZE, chunkId } from '../../world/chunk-gen.js';
 
 /** Speaker labels (also used as NPC `name`s). */
 const WHO = Object.freeze({
@@ -101,18 +102,10 @@ const scripts = {
     await api.player.walk(['down']);
   },
 
-  /** North-exit trigger once you have a partner: end-of-demo card. */
+  /** North-exit trigger once you have a partner: out into the endless wild. */
   async north_exit(api) {
     api.sfx('confirm');
-    await api.card({
-      title: 'Thanks for playing!',
-      body:
-        `You and ${partnerName(api)} are ready for the trail, but Mistfern Path is the ` +
-        "next chapter, and it's still being built. Thank you for visiting Fernhollow! " +
-        'Stay a while: chat with the neighbours, and see what peeks out of the tall grass.',
-      cta: 'Back to Fernhollow',
-    });
-    await api.player.walk(['down']);
+    await api.warp(chunkId(0, -1), api.player.x, CHUNK_SIZE - 1, 'up');
   },
 
   async tilly(api) {

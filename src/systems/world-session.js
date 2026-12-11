@@ -17,7 +17,8 @@ import {
   getFlag,
 } from '../core/state.js';
 import { createMapModel } from '../world/map-utils.js';
-import { getMapDef } from '../world/map-registry.js';
+import { getMapDef as getStaticMapDef } from '../world/map-registry.js';
+import { chunkDefForId, isChunkId } from '../world/chunk-gen.js';
 import { buildMap } from '../world/build-map.js';
 import { createHumanoid } from '../actors/humanoid.js';
 import { createWildlingModel } from '../actors/wildlings.js';
@@ -31,6 +32,7 @@ import { createInteraction } from './interaction.js';
 import { createEncounters } from './encounters.js';
 import { createArrival } from './arrival.js';
 import { createMapMusic } from './map-music.js';
+import { createChunkStreamer } from './chunk-streamer.js';
 import { createScriptApi } from './script-api.js';
 
 /** After any script/warp ends, ignore the a-button this long (no accidental re-talk). */
@@ -47,7 +49,7 @@ const FADE_TIMEOUT_MS = 1500;
  * @property {typeof buildMap} [buildMap]
  * @property {typeof createHumanoid} [createHumanoid]
  * @property {typeof createWildlingModel} [createWildlingModel]
- * @property {typeof getMapDef} [getMapDef]
+ * @property {typeof getStaticMapDef} [getMapDef]
  * @property {typeof createMapModel} [createMapModel]
  * @property {() => number} [random]
  * @property {typeof saveState} [saveState]
@@ -90,11 +92,26 @@ const FADE_TIMEOUT_MS = 1500;
  */
 export function createWorldSession({ scene, cameraRig, dayNight, ui = {}, audio, input, deps = {} } = /** @type {any} */ ({})) {
   const logger = deps.logger ?? console;
+  const random = typeof deps.random === 'function' ? deps.random : Math.random;
+  const bus = deps.bus ?? globalBus;
+  const state = deps.state ?? globalState;
+
+  /**
+   * Resolve authored maps from the registry and wild chunks from the seed.
+   * Called only at runtime, after `state` exists. A caller-supplied
+   * `deps.getMapDef` still wins for authored ids, so tests can substitute
+   * fixtures; chunk ids are always generated.
+   * @param {string} id
+   */
+  function resolveMapDef(id) {
+    if (isChunkId(id)) return chunkDefForId(id, state.worldSeed);
+    return (deps.getMapDef ?? getStaticMapDef)(id);
+  }
+
   const d = {
     buildMap,
     createHumanoid,
     createWildlingModel,
-    getMapDef,
     createMapModel,
     saveState,
     addPartner,
@@ -103,10 +120,10 @@ export function createWorldSession({ scene, cameraRig, dayNight, ui = {}, audio,
     getFlag,
     PLAYER_LOOK,
     ...deps,
+    // After the spread: chunk ids must resolve even when the caller supplied
+    // its own (authored-map only) getMapDef.
+    getMapDef: resolveMapDef,
   };
-  const random = typeof deps.random === 'function' ? deps.random : Math.random;
-  const bus = deps.bus ?? globalBus;
-  const state = deps.state ?? globalState;
   const sound = wrapAudio(audio, logger);
   const previewPos = new THREE.Vector3(-9999, 0, -9999);
   /** @type {Set<string>} */
@@ -156,6 +173,11 @@ export function createWorldSession({ scene, cameraRig, dayNight, ui = {}, audio,
     },
     runScript,
     warpTo,
+    /**
+     * Step into an adjacent wild chunk without a fade (the endless trail).
+     * @param {string} mapId @param {number} x @param {number} y @param {Dir} facing
+     */
+    enterChunk: (mapId, x, y, facing) => loadMap(mapId, x, y, facing, { fade: false }),
     /** @param {number} x @param {number} y */
     onPlayerArrive: (x, y) => ctx.arrival.onPlayerArrive(x, y),
     /** @param {number} x @param {number} y @param {Dir} dir @param {any} res */
@@ -166,6 +188,7 @@ export function createWorldSession({ scene, cameraRig, dayNight, ui = {}, audio,
     /** @type {any} */ interaction: null,
     /** @type {any} */ encounters: null,
     /** @type {any} */ arrival: null,
+    /** @type {any} */ streamer: null,
     music: createMapMusic({ audio: sound, dayNight }),
   };
   ctx.player = createPlayerController(ctx);
@@ -174,6 +197,7 @@ export function createWorldSession({ scene, cameraRig, dayNight, ui = {}, audio,
   ctx.interaction = createInteraction(ctx);
   ctx.encounters = createEncounters(ctx);
   ctx.arrival = createArrival(ctx);
+  ctx.streamer = createChunkStreamer(ctx);
   const api = createScriptApi(ctx);
 
   /** @param {string} key @param {unknown} err */

@@ -258,16 +258,14 @@ test('story 4c: an interrupted choice scene resumes on the next lab visit', asyn
   assert.equal(h.state.flags.wren_left_lab, true);
 });
 
-test('story 5: with a partner the north exit shows the end card', async () => {
+test('story 5: with a partner the north exit leads into the endless wild', async () => {
   const flags = afterChoice('brookling');
   const h = createScriptHarness({ maps, mapId: 'fernhollow', flags, party: party('brookling'), player: { x: 16, y: 0 } });
   await runScript(h, 'north_exit');
   assert.deepEqual(h.report.errors, []);
-  assert.equal(h.log.cards.length, 1);
-  assert.equal(h.log.cards[0].title, 'Thanks for playing!');
-  assert.match(h.log.cards[0].body, /Brookling/);
-  assert.match(h.log.cards[0].body, /Mistfern Path/);
-  assert.deepEqual([h.player.x, h.player.y], [16, 1]);
+  assert.equal(h.log.cards.length, 0, 'no end-of-demo card anymore');
+  assert.deepEqual(h.log.warps, [{ to: 'wild:0:-1', x: 16, y: 27, facing: 'up' }]);
+  assert.deepEqual([h.player.x, h.player.y], [16, 0], 'the warp does the moving');
   // Tamsin's turn-back triggers are off, the exit triggers are on.
   const m = models.fernhollow;
   assert.equal(m.triggerAt(15, 2, flags), null);

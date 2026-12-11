@@ -21,6 +21,12 @@ function fresh() {
     /** @type {{species:string, name:string}[]} */ party: [],
     /** @type {string[]} */ seen: [],
     playTime: 0,
+    /**
+     * Seed for the endless wild. Saved with the game so every visited chunk
+     * regenerates identically: the world only expands, it never changes.
+     * @type {number}
+     */
+    worldSeed: (Math.random() * 0xffffffff) >>> 0,
   };
 }
 

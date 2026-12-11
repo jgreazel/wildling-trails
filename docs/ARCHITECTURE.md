@@ -32,10 +32,10 @@ cycle, original chiptune audio, and touch controls.
 
 | Owner | Files |
 | --- | --- |
-| core (lead) | `index.html`, `server.mjs`, `package.json`, `src/main.js`, `src/config.js`, `src/core/events.js`, `src/core/loop.js`, `src/core/state.js`, `src/world/tiles.js`, `src/world/map-utils.js`, `src/world/map-registry.js`, `src/data/wildlings.js`, `docs/ARCHITECTURE.md` |
+| core (lead) | `index.html`, `server.mjs`, `package.json`, `src/main.js`, `src/config.js`, `src/core/events.js`, `src/core/loop.js`, `src/core/state.js`, `src/world/tiles.js`, `src/world/map-utils.js`, `src/world/map-registry.js`, `src/world/chunk-gen.js`, `src/data/wildlings.js`, `docs/ARCHITECTURE.md` |
 | render+world | `src/render/renderer.js`, `src/render/daynight.js`, `src/render/camera-rig.js`, `src/render/palette.js`, `src/render/materials.js`, `src/world/build-map.js`, `src/world/builders/*.js`, `tests/world.test.mjs` |
 | actors | `src/actors/humanoid.js`, `src/actors/wildlings.js`, `src/actors/emote.js`, `src/actors/*.js`, `tests/actors.test.mjs` |
-| systems | `src/systems/*.js` (entry: `world-session.js`), `tests/systems.test.mjs` |
+| systems | `src/systems/*.js` (entry: `world-session.js`), `tests/systems.test.mjs`, `tests/chunks.test.mjs` |
 | ui+input | `src/core/input.js`, `src/core/gamepad.js`, `src/ui/*.js` (entry: `register.js`), `styles/tokens.css`, `styles/app.css`, `tests/input.test.mjs` |
 | audio | `src/audio/*.js` (entry: `audio.js`), `tests/audio.test.mjs` |
 | content | `src/world/maps/*.js`, `tools/validate-maps.mjs`, `tests/maps.test.mjs` |
@@ -147,6 +147,35 @@ tile only if `canStep`-style rules allow entering it from the tile under its cen
 it slides along walls and round corners. Ledges hop when pushed into roughly head-on;
 warps, triggers and tall grass fire when the centre enters a new tile.
 
+## Endless wild (`src/world/chunk-gen.js`, `src/systems/chunk-streamer.js`)
+
+North of Fernhollow the world is unbounded. The wild is cut into square chunks of
+`CHUNK_SIZE` (28) tiles, and each chunk is an ordinary map def built by
+`generateChunk(cx, cy, seed)`. Chunk ids are `wild:<cx>:<cy>`; authored maps keep
+their plain ids. `chunkId`, `parseChunkId`, `isChunkId`, `chunkDefForId` and
+`generateChunk` are pure and Node-safe.
+
+**Built once, never changes.** A chunk is a pure function of `(worldSeed, cx, cy)`, so
+revisiting it regenerates the exact same tiles, props and name. Terrain noise is
+sampled in *world* coordinates (`chunk.x * CHUNK_SIZE + x`), so the meandering dirt
+trails and ponds line up across seams even though each chunk is a separate MapModel.
+The outer two tile rings are forced open, so every edge is crossable and there is
+always a walkable tile just inside. Nothing is persisted per chunk; only the seed
+lives in `state.worldSeed`.
+
+**Streaming.** The player moves freely and is stopped at the map edge by `canStep`
+(`reason: 'edge'`). `arrival.onPlayerBlocked` gives an authored warp on that tile the
+first chance; otherwise `chunk-streamer.edgeCrossing` maps the push to the neighbouring
+chunk and mirrors the coordinate (`x 0 ↔ width-1`, `y 0 ↔ height-1`), keeping the same
+facing. `world-session.enterChunk` then loads it **without a fade**, so the trail feels
+continuous; the previous map view and NPCs are disposed as usual. Only wild chunk ids
+stream — town and interior maps keep their authored edges.
+
+**Way home.** The entry chunk `wild:0:-1` carries three warps on its south edge
+(`TRAILHEAD_X ± 1`) back to Fernhollow `(x, 1)`. Those tiles warp home instead of
+streaming, so the trailhead is a two-way gate. Every other chunk edge streams. The
+generator reserves `Mistfern Path` as the entry chunk's name.
+
 ## Module contracts
 
 ### core (lead) — already implemented
@@ -155,9 +184,10 @@ warps, triggers and tall grass fire when the centre enters a new tile.
 - `core/events.js` — `bus.on(type, fn) → off`, `bus.emit(type, detail)`. Events:
   `flag {name, value}`, `party`, `seen {species}`, `saved`, `map {id}`.
 - `core/loop.js` — `createLoop(update(dt, elapsed)) → { start, stop }` (dt seconds, ≤ 0.1).
-- `core/state.js` — `state` `{ mapId, x, y, facing, flags, party:[{species,name}], seen:[], playTime }`,
+- `core/state.js` — `state` `{ mapId, x, y, facing, flags, party:[{species,name}], seen:[], playTime, worldSeed }`,
   `prefs { muted }`, `resetState() loadState() saveState() hasSave() getFlag(n) setFlag(n, v=true)
-  addPartner(species) markSeen(species) loadPrefs() savePrefs()`.
+  addPartner(species) markSeen(species) loadPrefs() savePrefs()`. `worldSeed` is a uint32 rolled on a
+  new game and saved, so the endless wild regenerates identically after Continue.
 - `world/tiles.js` — `TILE_TYPES[char]`, `VOID_TYPE`, `tileType(char)`.
 - `world/map-utils.js` — `createMapModel(def) → MapModel`:
   `{ def, id, name, kind, width, height, objects, npcs, warps, triggers, scripts,
@@ -165,7 +195,11 @@ warps, triggers and tall grass fire when the centre enters a new tile.
   doorBuildingAt, warpAt, triggerAt(x,y,flags), isWalkableStatic(x,y,flags),
   canStep(x,y,dir,flags) → {ok, x, y, hop, reason}, isActive(entity, flags) }`.
   Objects are normalised with `w`, `h`, `solid`, `index`.
-- `world/map-registry.js` — `getMapDef(id)`, `MAP_IDS`.
+- `world/map-registry.js` — `getMapDef(id)`, `MAP_IDS` (authored maps only).
+- `world/chunk-gen.js` — `CHUNK_SIZE`, `TRAILHEAD_X`, `chunkId(cx, cy)`,
+  `parseChunkId(id)`, `isChunkId(id)`, `generateChunk(cx, cy, seed)`,
+  `chunkDefForId(id, seed)`, `chunkName(cx, cy, seed)`, `trailAt(wx, wy, seed)`.
+  Deterministic wild-chunk map defs; see "Endless wild".
 - `data/wildlings.js` — `WILDLINGS[id] = { id, name, element, starter, blurb }` for
   `emberkit, brookling, mossbun, pipwing, dewsnail`; `STARTERS`, `WILD_SPECIES`.
 
@@ -336,6 +370,7 @@ createWorldSession({ scene, cameraRig, dayNight, ui, audio, input, deps? }) → 
   runScript(idOrFn) → Promise
 }
 // deps (optional, for tests): { buildMap, createHumanoid, createWildlingModel, getMapDef, random }
+//   A custom getMapDef is used for authored ids; wild chunk ids are always generated.
 // NPC `text` is spoken with { speaker: npc.name }.
 // ui = { dialog, banner, fade, card, menu, title, touch } (the elements above)
 ```
@@ -351,7 +386,8 @@ path `FOLLOW_DISTANCE` behind, copying stairs and hop arcs; appears behind the p
 after a warp), warps (fade, door sfx), triggers, tall-grass rustle + flavour encounters (with a
 partner: occasionally a wild Pipwing/Dewsnail peeks out, cries, gets marked seen, and
 leaves — no battles), music per map (`musicNight` at night), location banner on
-outdoor entry, keeping `state.mapId/x/y/facing` current, autosave on map change.
+outdoor entry, keeping `state.mapId/x/y/facing` current, autosave on map change, and
+edge streaming into the endless wild (`chunk-streamer.js`, no fade, mirrored entry).
 
 **Script API** passed to `scripts[id](api)`:
 

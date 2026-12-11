@@ -8,7 +8,7 @@
  * Story (once per starter): title preview → new game in Home (intro) → out the
  * door → the north exit is blocked by the ranger → up the stairs to the lab →
  * choose a partner → Wren takes hers, Field Journal, Wren runs off → back outside
- * → Wren's challenge → Nana Bee in Wren's house → north exit end card → a wild
+ * → Wren's challenge → Nana Bee in Wren's house → north exit into the endless
  * encounter in tall grass → ledge hop off the knoll → Continue from the save.
  */
 import test from 'node:test';
@@ -522,10 +522,37 @@ async function walkthrough(t, mine, wild) {
   });
   assert.deepEqual([session.playerTile.x, session.playerTile.y], [houseExit.tx, houseExit.ty]);
 
-  // ── the north exit is open now: end-of-demo card ─────────────────────────
-  await travel('fernhollow', 16, 0, { label: 'north exit (open)', max: 4000, done: () => cards.length > 0 && idle() });
-  assert.equal(cards[0].title, 'Thanks for playing!');
-  assert.deepEqual([session.playerTile.x, session.playerTile.y], [16, 1], 'walked back from the edge');
+  // ── the north exit is open now: out into the endless wild ────────────────
+  await travel('fernhollow', 16, 0, {
+    label: 'north exit (open)',
+    max: 4000,
+    done: () => session.mapModel?.id === 'wild:0:-1' && idle(),
+  });
+  assert.deepEqual([session.playerTile.x, session.playerTile.y], [16, 27], 'entered Mistfern Path from the south');
+  assert.ok(banners.includes('Mistfern Path'), 'wild chunk banner');
+  const entryTiles = session.mapModel.def.tiles.join('\n');
+
+  // Walk up the trail and stream into the next chunk north, then back south.
+  await travel('wild:0:-1', 16, 1, { label: 'up the trail', max: 4000 });
+  input.hold('up');
+  await until(() => session.mapModel?.id === 'wild:0:-2', 600, 'stream north');
+  input.release();
+  await until(idle, 600, 'idle after streaming north');
+  assert.deepEqual([session.playerTile.x, session.playerTile.y], [16, 27], 'mirrored onto the next chunk south edge');
+  input.hold('down');
+  await until(() => session.mapModel?.id === 'wild:0:-1', 600, 'stream back south');
+  input.release();
+  await until(idle, 600, 'idle after streaming back');
+  assert.deepEqual([session.playerTile.x, session.playerTile.y], [16, 0], 'mirrored back onto the north edge');
+  assert.equal(session.mapModel.def.tiles.join('\n'), entryTiles, 'the visited chunk is unchanged');
+
+  // Walk back south through the trailhead gate into Fernhollow.
+  await travel('wild:0:-1', 16, 26, { label: 'step into the wild', max: 4000 });
+  input.hold('down');
+  await until(() => session.mapModel?.id === 'fernhollow', 600, 'walk home through the trailhead');
+  input.release();
+  await until(idle, 600, 'idle after walking home');
+  assert.deepEqual([session.playerTile.x, session.playerTile.y], [16, 1], 'back in Fernhollow');
 
   // ── tall grass: a wild wildling peeks out ────────────────────────────────
   const seenBefore = state.seen.length;
@@ -587,7 +614,7 @@ async function walkthrough(t, mine, wild) {
 
 STARTERS.forEach((mine, i) => {
   const wild = WILD_SPECIES[i % WILD_SPECIES.length];
-  test(`walkthrough with ${mine}: intro → blocked exit → lab → end card → ${wild} in the grass → continue`, { timeout: 120_000 }, (t) =>
+  test(`walkthrough with ${mine}: intro → blocked exit → lab → endless wild → ${wild} in the grass → continue`, { timeout: 120_000 }, (t) =>
     walkthrough(t, mine, wild),
   );
 });

@@ -57,12 +57,18 @@ export function createArrival(ctx) {
       const model = ctx.mapModel;
       if (!model || ctx.isBusy()) return false;
       const warp = model.warpAt(x, y, ctx.state.flags);
-      if (!warp) return false;
-      const type = model.typeAt(x, y);
-      const push = res?.reason === 'edge' || (type.exit && dir === 'down') || (type.door && dir === 'up');
-      if (!push) return false;
-      startWarp(warp);
-      return true;
+      if (warp) {
+        const type = model.typeAt(x, y);
+        const push = res?.reason === 'edge' || (type.exit && dir === 'down') || (type.door && dir === 'up');
+        if (push) {
+          startWarp(warp);
+          return true;
+        }
+      }
+      // An authored warp always wins. Otherwise a wild chunk streams its
+      // neighbouring chunk, so the trail never ends.
+      if (ctx.streamer?.tryCross?.(x, y, dir, res)) return true;
+      return false;
     },
   };
 }

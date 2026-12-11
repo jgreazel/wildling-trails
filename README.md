@@ -3,7 +3,9 @@
 An **original** cozy 3D creature-companion adventure for the browser. It starts in
 the creek-side village of **Fernhollow**: wake up at home, cross the village, climb to
 Dr. Ilse Marrow's greenhouse lab, and choose your first partner wildling: Emberkit,
-Brookling or Mossbun. Your partner then follows you around the village.
+Brookling or Mossbun. Your partner then follows you around the village. North of the
+village the trail runs on forever: the wild is generated chunk by chunk as you walk,
+and every chunk you have visited stays exactly as you left it.
 
 It has no build step and no game engine: plain ES modules, [three.js](https://threejs.org) 0.170 from a CDN,
 and native web components for the UI.
@@ -58,7 +60,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the module contracts. In sh
 | `src/world` | tile legend, map model & movement rules, map data, the diorama builder |
 | `src/render` | renderer, day/night lighting, camera rig |
 | `src/actors` | procedural chibi characters, wildlings, emote bubbles |
-| `src/systems` | world session: movement, NPC AI, follower, interaction, scripts, warps, encounters |
+| `src/systems` | world session: movement, NPC AI, follower, interaction, scripts, warps, encounters, endless-wild streaming |
 | `src/ui` | web components: dialog, menus, title, touch pad, banners |
 | `src/audio` | procedural chiptune music, sound effects and creature cries (Web Audio) |
 

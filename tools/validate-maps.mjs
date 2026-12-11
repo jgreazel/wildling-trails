@@ -33,6 +33,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TILE_TYPES } from '../src/world/tiles.js';
 import { createMapModel, OBJECT_DEFAULTS, isActive } from '../src/world/map-utils.js';
 import { MAP_IDS, getMapDef } from '../src/world/map-registry.js';
+import { chunkDefForId, isChunkId } from '../src/world/chunk-gen.js';
 import { WILDLINGS } from '../src/data/wildlings.js';
 import { DIRS, DIR_NAMES, START_MAP } from '../src/config.js';
 
@@ -415,7 +416,8 @@ export function createScriptHarness({ maps, mapId, flags = {}, party = [], playe
       log.cards.push(card);
     },
     async warp(target, x, y, facing) {
-      const tdef = maps[target];
+      let tdef = maps[target];
+      if (!tdef && isChunkId(target)) tdef = chunkDefForId(target, 12345);
       if (!tdef) {
         report.error(label, `warp(): unknown map ${JSON.stringify(target)}`);
         return;
